@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Resume Matcher</title>
+</head>
+
+<body style="font-family:Arial;text-align:center;margin-top:50px">
+
+<h2>Upload Resume (PDF)</h2>
+
+<input type="file" id="resume" accept="application/pdf">
+<br><br>
+
+<button onclick="readPDF()">Scan Resume</button>
+
+<h3>Job Matches</h3>
+<div id="result"></div>
+
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+<!-- PDF Reader Library -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/2.16.105/pdf.min.js"></script>
+
+<script>
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBvJGcM5bKgsdaiTSP4yytC-6Kldc-J35I",
+  authDomain: "job-app-683fa.firebaseapp.com",
+  projectId: "job-app-683fa",
+  storageBucket: "job-app-683fa.firebasestorage.app",
+  messagingSenderId: "951123608239",
+  appId: "1:951123608239:web:1e75570a094bc98b2b4a5a"
+};
+
+firebase.initializeApp(firebaseConfig);
+const db = firebase.firestore();
+
+
+// READ PDF FILE
+function readPDF(){
+
+let file = document.getElementById("resume").files[0];
+
+if(!file){
+alert("Upload PDF first");
+return;
+}
+
+let reader = new FileReader();
+
+reader.onload = function(){
+
+let typedarray = new Uint8Array(this.result);
+
+pdfjsLib.getDocument(typedarray).promise.then(pdf=>{
+
+let textPromises = [];
+
+for(let i=1;i<=pdf.numPages;i++){
+textPromises.push(
+pdf.getPage(i).then(page=>{
+return page.getTextContent().then(text=>{
+return text.items.map(item=>item.str).join(" ");
+});
+})
+);
+}
+
+Promise.all(textPromises).then(pagesText=>{
+let fullText = pagesText.join(" ").toLowerCase();
+matchJobs(fullText);
+});
+
+});
+
+};
+
+reader.readAsArrayBuffer(file);
+
+}
+
+
+// MATCH JOBS
+function matchJobs(resumeText){
+
+let jobsArray = [];
+
+db.collection("jobs").get().then(snapshot=>{
+
+snapshot.forEach(doc=>{
+
+let job = doc.data();
+
+let matchedSkills = job.skills.filter(skill =>
+resumeText.includes(skill.toLowerCase())
+);
+
+let score = Math.round(
+(matchedSkills.length / job.skills.length) * 100
+);
+
+if(score>0){
+jobsArray.push({
+title: job.title,
+score: score,
+skills: matchedSkills
+});
+}
+
+});
+
+
+// SORT BY SCORE
+jobsArray.sort((a,b)=> b.score - a.score);
+
+// TOP 3 ONLY
+let topJobs = jobsArray.slice(0,3);
+
+let output="";
+
+topJobs.forEach(job=>{
+
+output += `
+<div style="border:1px solid #ccc;padding:15px;margin:15px">
+
+<h3>${job.title}</h3>
+
+<p>Match Score: <b>${job.score}%</b></p>
+
+<p>Matched Skills: ${job.skills.join(", ")}</p>
+
+</div>
+`;
+
+});
+
+document.getElementById("result").innerHTML =
+output || "No matching jobs found";
+
+});
+}
+
+</script>
+
+</body>
+</html>
